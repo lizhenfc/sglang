@@ -33,6 +33,7 @@ from sglang.srt.eplb.expert_distribution import (
     get_global_expert_distribution_recorder,
 )
 from sglang.srt.eplb.expert_location import ModelConfigForExpertLocation
+from sglang.srt.hardware_backend.npu.utils import is_ascend_950
 from sglang.srt.layers import layernorm_sp
 from sglang.srt.layers.attention import vision_utils
 from sglang.srt.layers.attention.vision import VisionAttention
@@ -1469,7 +1470,10 @@ class Glm5NextModel(nn.Module):
             torch.cuda.Stream()
             if (
                 _is_cuda
-                or envs.SGLANG_NPU_USE_MULTI_STREAM.get()
+                or (
+                    envs.SGLANG_NPU_USE_MULTI_STREAM.get()
+                    and is_ascend_950()
+                )
                 or envs.SGLANG_ROCM_USE_MULTI_STREAM.get()
             )
             else None
