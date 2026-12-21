@@ -1,3 +1,4 @@
+import os
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional, Tuple
 
 import numpy as np
@@ -5,7 +6,11 @@ import torch
 from torch.nn.parameter import Parameter
 
 from sglang.srt.environ import envs
-from sglang.srt.hardware_backend.npu.utils import NPUACLFormat, npu_format_cast
+from sglang.srt.hardware_backend.npu.utils import (
+    NPUACLFormat,
+    is_ascend_950,
+    npu_format_cast,
+)
 from sglang.srt.layers.quantization.base_config import FusedMoEMethodBase
 
 if TYPE_CHECKING:
@@ -1407,6 +1412,15 @@ class NPUMXFP8MoEMethod(_NPUMoEMethodBase):
             # checkpoint-specific adapters may select MXFP8 per mode instead.
             dispatcher_dtype = "bf16" if get_moe_a2a_backend().is_deepep() else "mxfp8"
             self._set_moe_dispatch_dtype(layer, dispatcher_dtype)
+            if (
+                get_moe_a2a_backend().is_deepep()
+                and os.environ.get("SGLANG_NPU_DEEPEP_LL_MXFP8", "1") == "1"
+                and is_ascend_950()
+            ):
+                layer.dispatcher.set_quant_config({
+                    "normal_dispatcher_output_dtype": "bf16",
+                    "low_latency_dispatcher_output_dtype": "mxfp8",
+                })
 
     def apply_fused_gmm1_swiglu(
         self,
