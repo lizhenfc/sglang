@@ -1,4 +1,5 @@
 import functools
+import os
 from typing import Optional
 
 import torch
@@ -7,15 +8,18 @@ import triton.language as tl
 
 from sglang.kernels.jit.utils import is_arch_support_pdl
 from sglang.srt.environ import envs
+from sglang.srt.hardware_backend.npu.utils import is_ascend_950
 from sglang.srt.utils import (
     get_device_sm,
     is_cuda,
     is_gfx95_supported,
     is_hip,
+    is_npu,
     is_sm90_supported,
 )
 
 _is_hip = is_hip()
+_is_npu = is_npu()
 _is_gfx95 = is_gfx95_supported()
 # The narrow-tile PTX add below has no AMDGCN form and is CUDA-only;
 # other backends (e.g. Ascend NPU) must keep the generic add.
@@ -124,6 +128,16 @@ def _select_recurrent_launch_config(
         # updates independently, so BV=4 spreads the serial per-token chain
         # over 8x the CTAs with identical output (6.99 vs 13.66 us isolated).
         return 4, 1
+    if _is_npu and is_kda and not target_verify and is_ascend_950():
+        # Ascend NPU KDA decode launch-config override. Microbenchmark on
+        # Ascend 950 (GLM-5.3-Flash TP8: HV=8, K=V=128) shows BV=64 is ~17%
+        # faster than the BV=32 generic default at bs=64/96 and bit-exact
+        # across all compilable widths (V columns update independently).
+        # Off by default; set SGLANG_NPU_KDA_DECODE_BV to enable.
+        bv = os.environ.get("SGLANG_NPU_KDA_DECODE_BV", "")
+        if bv:
+            warps = os.environ.get("SGLANG_NPU_KDA_DECODE_WARPS", "1")
+            return int(bv), int(warps)
     return min(triton.next_power_of_2(v), 32), 1
 
 
